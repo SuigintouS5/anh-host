@@ -15,30 +15,34 @@
           <span class="brand-icon" aria-hidden="true">▧</span>
           <span>Ảnh Host</span>
         </a>
-        <span class="top-note">Lưu ảnh riêng tư · Chia sẻ bằng link</span>
+        <span class="top-note">Đăng nhập Google · Chia sẻ link trực tiếp</span>
       </header>
 
       <section class="hero" aria-labelledby="page-title">
         <div class="eyebrow"><span class="status-dot"></span> CLOUD IMAGE HOST</div>
         <h1 id="page-title">Ảnh của bạn,<br><span>một đường link gọn gàng.</span></h1>
-        <p class="intro">Tải ảnh lên và nhận link trực tiếp để chèn vào bài viết, diễn đàn hoặc website.</p>
+        <p class="intro">Đăng nhập Google để tải ảnh lên và nhận direct link chia sẻ.</p>
 
-        <form id="upload-form">
-          <label class="token-label" for="upload-token">Mã upload</label>
-          <input
-            id="upload-token"
-            name="token"
-            type="password"
-            autocomplete="current-password"
-            placeholder="Nhập mã upload của bạn"
-            required
-          >
-          <p class="field-hint">Mã này do bạn tự đặt trong Cloudflare, không phải mật khẩu tài khoản.</p>
+        <section class="auth-panel" id="auth-panel" aria-labelledby="auth-title" hidden>
+          <div class="auth-icon" aria-hidden="true">G</div>
+          <h2 id="auth-title">Đăng nhập để tải ảnh</h2>
+          <p>Chỉ tài khoản Google được cấp quyền mới có thể upload.</p>
+          <div id="google-button"></div>
+          <div class="auth-message" id="auth-message" role="status" aria-live="polite">
+            Đang kiểm tra phiên đăng nhập...
+          </div>
+        </section>
 
+        <div class="account-bar" id="account-bar" hidden>
+          <span>Đã đăng nhập: <strong id="account-email"></strong></span>
+          <button type="button" id="logout-button">Đăng xuất</button>
+        </div>
+
+        <form id="upload-form" hidden>
           <label class="dropzone" id="dropzone" for="image-file">
-            <input id="image-file" name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif">
+            <input id="image-file" name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif" multiple>
             <span class="upload-icon" aria-hidden="true">↑</span>
-            <span class="drop-title">Chọn ảnh để tải lên</span>
+            <span class="drop-title">Chọn nhiều ảnh để tải lên</span>
             <span class="drop-copy">hoặc kéo thả ảnh vào đây</span>
             <span class="drop-meta">JPG, PNG, GIF, WebP, AVIF · tối đa 10 MB mỗi ảnh</span>
           </label>
@@ -46,7 +50,7 @@
           <div class="selected-file" id="selected-file" hidden>
             <span class="file-icon" aria-hidden="true">▧</span>
             <span class="file-name" id="file-name"></span>
-            <button type="button" class="remove-file" id="remove-file" aria-label="Bỏ ảnh đã chọn">×</button>
+            <button type="button" class="remove-file" id="remove-file" aria-label="Bỏ các ảnh đã chọn">×</button>
           </div>
 
           <button class="upload-button" id="upload-button" type="submit" disabled>
@@ -62,14 +66,12 @@
             <span class="result-check" aria-hidden="true">✓</span>
             <div>
               <h2 id="result-title">Ảnh đã sẵn sàng</h2>
-              <p>Copy direct link và dán vào nút chèn ảnh.</p>
+              <p>Copy từng link hoặc copy toàn bộ link để dán vào bài viết.</p>
             </div>
           </div>
-          <div class="link-row">
-            <input id="image-url" type="text" readonly aria-label="Direct link ảnh">
-            <button id="copy-button" type="button">Copy link</button>
-          </div>
-          <a class="preview-link" id="preview-link" target="_blank" rel="noopener noreferrer">Mở ảnh trong tab mới ↗</a>
+          <div class="uploaded-list" id="uploaded-list"></div>
+          <button class="copy-all-button" id="copy-all-button" type="button">Copy tất cả link</button>
+          <div class="failed-list" id="failed-list" hidden></div>
         </section>
 
         <div class="privacy-note">
