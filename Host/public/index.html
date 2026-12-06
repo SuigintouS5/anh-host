@@ -61,6 +61,13 @@
         </div>
 
         <form id="upload-form" hidden>
+          <div class="upload-folder-control">
+            <label for="upload-folder">Lưu ảnh vào folder</label>
+            <select id="upload-folder" name="folderId">
+              <option value="">Chưa phân loại</option>
+            </select>
+          </div>
+
           <label class="dropzone" id="dropzone" for="image-file">
             <input id="image-file" name="image" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif" multiple>
             <span class="upload-icon" aria-hidden="true">↑</span>
@@ -94,6 +101,36 @@
           <div class="uploaded-list" id="uploaded-list"></div>
           <button class="copy-all-button" id="copy-all-button" type="button">Copy tất cả link</button>
           <div class="failed-list" id="failed-list" hidden></div>
+        </section>
+
+        <section class="library" id="library" aria-labelledby="library-title" hidden>
+          <div class="library-heading">
+            <div>
+              <h2 id="library-title">Thư viện ảnh</h2>
+              <p>Tạo folder và sắp xếp các direct link của bạn.</p>
+            </div>
+          </div>
+
+          <form class="folder-create" id="folder-form">
+            <label for="folder-name">Tạo folder mới</label>
+            <div class="folder-create-row">
+              <input id="folder-name" name="folderName" type="text" maxlength="60" placeholder="Ví dụ: Ảnh đại diện" required>
+              <button type="submit" id="create-folder-button">Tạo folder</button>
+            </div>
+          </form>
+
+          <div class="library-toolbar">
+            <label for="folder-filter">Đang xem</label>
+            <select id="folder-filter">
+              <option value="all">Tất cả ảnh</option>
+              <option value="unfiled">Chưa phân loại</option>
+            </select>
+            <button type="button" class="copy-all-button" id="copy-folder-links" disabled>Copy link trong folder</button>
+          </div>
+
+          <div class="library-message" id="library-message" role="status" aria-live="polite"></div>
+          <div class="library-list" id="library-list"></div>
+          <button type="button" class="load-more-button" id="load-more-button" hidden>Tải thêm ảnh</button>
         </section>
 
         <div class="privacy-note">

@@ -5,6 +5,11 @@ const MIN_PASSWORD_LENGTH = 8;
 const MIN_SESSION_SECRET_LENGTH = 32;
 const SESSION_COOKIE = "image_host_session";
 const SESSION_TTL_SECONDS = 60 * 60;
+const METADATA_PREFIX = "z_meta/";
+const FOLDER_PREFIX = `${METADATA_PREFIX}folders/`;
+const IMAGE_METADATA_PREFIX = `${METADATA_PREFIX}images/`;
+const LIBRARY_PAGE_SIZE = 25;
+const IMAGE_KEY_PATTERN = /^[\da-f-]{36}\.(jpg|png|gif|webp|avif)$/i;
 const IMAGE_TYPES = {
   jpg: "image/jpeg",
   png: "image/png",
@@ -185,6 +190,174 @@ async function readSession(request, secret) {
   }
 }
 
+async function requireLogin(request, env) {
+  if (!isAuthConfigured(env)) {
+    return jsonResponse({ error: "Tài khoản upload chưa được cấu hình." }, 503);
+  }
+
+  const session = await readSession(request, env.SESSION_SECRET);
+  if (!session) {
+    return jsonResponse({ error: "Vui lòng đăng nhập để tiếp tục." }, 401);
+  }
+
+  if (
+    !constantTimeEqual(
+      session.username.toLowerCase(),
+      env.UPLOAD_USERNAME.trim().toLowerCase()
+    )
+  ) {
+    return jsonResponse({ error: "Tài khoản này không được phép thao tác." }, 403);
+  }
+  return null;
+}
+
+function folderMarkerKey(id, name) {
+  const encodedName = base64UrlEncode(new TextEncoder().encode(name));
+  return `${FOLDER_PREFIX}${id}/${encodedName}`;
+}
+
+function imageMetadataKey(key) {
+  return `${IMAGE_METADATA_PREFIX}${key}.json`;
+}
+
+async function listFolders(env) {
+  const listed = await env.IMAGES.list({ prefix: FOLDER_PREFIX, limit: 1000 });
+  return listed.objects
+    .map((object) => {
+      const parts = object.key.slice(FOLDER_PREFIX.length).split("/");
+      if (parts.length !== 2 || !/^[\da-f-]{36}$/i.test(parts[0])) return null;
+      return {
+        id: parts[0],
+        name: new TextDecoder().decode(base64UrlDecode(parts[1]))
+      };
+    })
+    .filter(Boolean)
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+async function createFolder(request, env) {
+  if (!isSameOrigin(request)) {
+    return jsonResponse({ error: "Yêu cầu không hợp lệ." }, 403);
+  }
+  const authError = await requireLogin(request, env);
+  if (authError) return authError;
+  if (Number(request.headers.get("Content-Length") || 0) > 4096) {
+    return jsonResponse({ error: "Tên folder quá dài." }, 413);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Dữ liệu folder không hợp lệ." }, 400);
+  }
+  if (typeof body?.name !== "string") {
+    return jsonResponse({ error: "Vui lòng nhập tên folder." }, 400);
+  }
+
+  const name = body.name.trim();
+  if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) {
+    return jsonResponse({ error: "Tên folder phải từ 1 đến 60 ký tự." }, 400);
+  }
+
+  const folders = await listFolders(env);
+  if (folders.some((folder) => folder.name.toLowerCase() === name.toLowerCase())) {
+    return jsonResponse({ error: "Folder này đã tồn tại." }, 409);
+  }
+
+  const id = crypto.randomUUID();
+  await env.IMAGES.put(folderMarkerKey(id, name), "");
+  return jsonResponse({ id, name }, 201);
+}
+
+async function getLibrary(request, env) {
+  const authError = await requireLogin(request, env);
+  if (authError) return authError;
+
+  const url = new URL(request.url);
+  const cursor = url.searchParams.get("cursor") || undefined;
+  const listed = await env.IMAGES.list({ limit: LIBRARY_PAGE_SIZE, cursor });
+  let metadataStarted = false;
+  const imageObjects = listed.objects.filter((object) => {
+    if (object.key.startsWith(METADATA_PREFIX)) {
+      metadataStarted = true;
+      return false;
+    }
+    return IMAGE_KEY_PATTERN.test(object.key);
+  });
+  const images = await Promise.all(
+    imageObjects.map(async (object) => {
+      const storedMetadata = await env.IMAGES.get(imageMetadataKey(object.key));
+      const metadata = storedMetadata ? await storedMetadata.json() : null;
+      const name =
+        (typeof metadata?.name === "string" && metadata.name) ||
+        object.customMetadata?.originalName ||
+        object.key;
+      return {
+        key: object.key,
+        name,
+        folderId: typeof metadata?.folderId === "string" ? metadata.folderId : null,
+        url: new URL(`/i/${object.key}`, request.url).toString(),
+        uploaded: object.uploaded.toISOString()
+      };
+    })
+  );
+
+  return jsonResponse({
+    folders: await listFolders(env),
+    images,
+    cursor: metadataStarted || !listed.truncated ? null : listed.cursor
+  });
+}
+
+async function moveImage(request, env) {
+  if (!isSameOrigin(request)) {
+    return jsonResponse({ error: "Yêu cầu không hợp lệ." }, 403);
+  }
+  const authError = await requireLogin(request, env);
+  if (authError) return authError;
+  if (Number(request.headers.get("Content-Length") || 0) > 4096) {
+    return jsonResponse({ error: "Dữ liệu di chuyển quá lớn." }, 413);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ error: "Dữ liệu di chuyển không hợp lệ." }, 400);
+  }
+  if (
+    typeof body?.key !== "string" ||
+    !IMAGE_KEY_PATTERN.test(body.key) ||
+    !(body.folderId === null || typeof body.folderId === "string")
+  ) {
+    return jsonResponse({ error: "Ảnh hoặc folder không hợp lệ." }, 400);
+  }
+
+  const image = await env.IMAGES.head(body.key);
+  if (!image) return jsonResponse({ error: "Không tìm thấy ảnh." }, 404);
+
+  if (body.folderId !== null) {
+    const folders = await listFolders(env);
+    if (!folders.some((folder) => folder.id === body.folderId)) {
+      return jsonResponse({ error: "Không tìm thấy folder." }, 404);
+    }
+  }
+
+  const existing = await env.IMAGES.get(imageMetadataKey(body.key));
+  const previousMetadata = existing ? await existing.json() : null;
+  const name =
+    (typeof previousMetadata?.name === "string" && previousMetadata.name) ||
+    image.customMetadata?.originalName ||
+    body.key;
+  await env.IMAGES.put(
+    imageMetadataKey(body.key),
+    JSON.stringify({ name, folderId: body.folderId, updatedAt: new Date().toISOString() }),
+    { httpMetadata: { contentType: "application/json" } }
+  );
+  return jsonResponse({ key: body.key, name, folderId: body.folderId });
+}
+
 async function getAuthConfig(request, env) {
   if (!isAuthConfigured(env)) {
     return jsonResponse({ configured: false, authenticated: false });
@@ -267,18 +440,8 @@ async function uploadImage(request, env) {
   if (!isSameOrigin(request)) {
     return jsonResponse({ error: "Yêu cầu upload không hợp lệ." }, 403);
   }
-  if (!isAuthConfigured(env)) {
-    return jsonResponse({ error: "Tài khoản đăng nhập chưa được cấu hình." }, 503);
-  }
-
-  const session = await readSession(request, env.SESSION_SECRET);
-  const configuredUsername = env.UPLOAD_USERNAME.trim().toLowerCase();
-  if (!session) {
-    return jsonResponse({ error: "Hãy đăng nhập để upload." }, 401);
-  }
-  if (!constantTimeEqual(session.username.toLowerCase(), configuredUsername)) {
-    return jsonResponse({ error: "Tài khoản này không được phép upload." }, 403);
-  }
+  const authError = await requireLogin(request, env);
+  if (authError) return authError;
 
   let form;
   try {
@@ -290,6 +453,17 @@ async function uploadImage(request, env) {
   const file = form.get("image");
   if (!(file instanceof File) || file.size === 0) {
     return jsonResponse({ error: "Vui lòng chọn một ảnh." }, 400);
+  }
+  const requestedFolderId = form.get("folderId");
+  if (requestedFolderId !== null && typeof requestedFolderId !== "string") {
+    return jsonResponse({ error: "Folder không hợp lệ." }, 400);
+  }
+  const folderId = requestedFolderId || null;
+  if (folderId !== null) {
+    const folders = await listFolders(env);
+    if (!folders.some((folder) => folder.id === folderId)) {
+      return jsonResponse({ error: "Không tìm thấy folder." }, 404);
+    }
   }
   if (file.size > MAX_FILE_SIZE) {
     return jsonResponse({ error: "Mỗi ảnh tối đa 10 MB." }, 413);
@@ -305,12 +479,33 @@ async function uploadImage(request, env) {
   }
 
   const key = `${crypto.randomUUID()}.${extension}`;
-  await env.IMAGES.put(key, bytes, {
-    httpMetadata: { contentType: IMAGE_TYPES[extension] }
+  const storedImage = await env.IMAGES.put(key, bytes, {
+    httpMetadata: { contentType: IMAGE_TYPES[extension] },
+    customMetadata: { originalName: file.name }
   });
+  try {
+    await env.IMAGES.put(
+      imageMetadataKey(key),
+      JSON.stringify({ name: file.name, folderId }),
+      { httpMetadata: { contentType: "application/json" } }
+    );
+  } catch (error) {
+    try {
+      await env.IMAGES.delete(key);
+    } catch (cleanupError) {
+      console.error("Could not remove image after metadata write failed.", cleanupError);
+    }
+    throw error;
+  }
 
   const url = new URL(`/i/${key}`, request.url).toString();
-  return jsonResponse({ url });
+  return jsonResponse({
+    key,
+    name: file.name,
+    folderId,
+    url,
+    uploaded: storedImage.uploaded.toISOString()
+  });
 }
 
 async function getImage(key, request, env) {
@@ -341,6 +536,15 @@ export default {
     }
     if (url.pathname === "/api/auth/logout" && request.method === "POST") {
       return signOut(request);
+    }
+    if (url.pathname === "/api/library" && request.method === "GET") {
+      return getLibrary(request, env);
+    }
+    if (url.pathname === "/api/folders" && request.method === "POST") {
+      return createFolder(request, env);
+    }
+    if (url.pathname === "/api/images/move" && request.method === "POST") {
+      return moveImage(request, env);
     }
     if (url.pathname === "/api/upload" && request.method === "POST") {
       return uploadImage(request, env);

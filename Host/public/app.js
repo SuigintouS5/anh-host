@@ -22,6 +22,21 @@ const resultTitle = document.querySelector("#result-title");
 const uploadedList = document.querySelector("#uploaded-list");
 const failedList = document.querySelector("#failed-list");
 const copyAllButton = document.querySelector("#copy-all-button");
+const uploadFolder = document.querySelector("#upload-folder");
+const library = document.querySelector("#library");
+const folderForm = document.querySelector("#folder-form");
+const folderNameInput = document.querySelector("#folder-name");
+const createFolderButton = document.querySelector("#create-folder-button");
+const folderFilter = document.querySelector("#folder-filter");
+const copyFolderLinksButton = document.querySelector("#copy-folder-links");
+const libraryMessage = document.querySelector("#library-message");
+const libraryList = document.querySelector("#library-list");
+const loadMoreButton = document.querySelector("#load-more-button");
+
+let libraryFolders = [];
+let libraryImages = [];
+let libraryCursor = null;
+let libraryLoading = false;
 
 function setMessage(text, isError = false) {
   message.textContent = text;
@@ -34,11 +49,25 @@ function setAuthMessage(text, isError = false) {
   authMessage.classList.toggle("error", isError);
 }
 
+function setLibraryMessage(text, isError = false) {
+  libraryMessage.textContent = text;
+  libraryMessage.classList.toggle("error", isError);
+}
+
+async function readJsonResponse(response, fallbackMessage) {
+  const payload = await response.json();
+  if (!response.ok) {
+    throw new Error(payload.error || fallbackMessage);
+  }
+  return payload;
+}
+
 async function loadAuth() {
   authPanel.hidden = false;
   loginForm.hidden = true;
   accountBar.hidden = true;
   form.hidden = true;
+  library.hidden = true;
   setAuthMessage("Đang kiểm tra phiên đăng nhập...");
 
   try {
@@ -53,10 +82,20 @@ async function loadAuth() {
       authPanel.hidden = true;
       accountBar.hidden = false;
       form.hidden = false;
+      library.hidden = false;
       accountUsername.textContent = config.username;
+      await loadLibrary(true);
       return;
     }
 
+    libraryFolders = [];
+    libraryImages = [];
+    libraryCursor = null;
+    uploadFolder.replaceChildren(new Option("Chưa phân loại", ""));
+    folderFilter.replaceChildren(
+      new Option("Tất cả ảnh", "all"),
+      new Option("Chưa phân loại", "unfiled")
+    );
     updateSelection([]);
     result.hidden = true;
     setMessage("");
@@ -89,8 +128,7 @@ loginForm.addEventListener("submit", async (event) => {
         password: formData.get("password")
       })
     });
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || "Sai tài khoản hoặc mật khẩu.");
+    await readJsonResponse(response, "Sai tài khoản hoặc mật khẩu.");
     loginForm.reset();
     await loadAuth();
   } catch (error) {
@@ -108,13 +146,242 @@ logoutButton.addEventListener("click", async () => {
       method: "POST",
       credentials: "same-origin"
     });
-    const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || "Không thể đăng xuất.");
+    await readJsonResponse(response, "Không thể đăng xuất.");
     await loadAuth();
   } catch (error) {
     setAuthMessage(error.message || "Không thể đăng xuất.", true);
   } finally {
     logoutButton.disabled = false;
+  }
+});
+
+function updateFolderControls(folders) {
+  libraryFolders = folders;
+  const previousUploadFolder = uploadFolder.value;
+  const previousFilter = folderFilter.value;
+
+  uploadFolder.replaceChildren(new Option("Chưa phân loại", ""));
+  folderFilter.replaceChildren(
+    new Option("Tất cả ảnh", "all"),
+    new Option("Chưa phân loại", "unfiled")
+  );
+  for (const folder of libraryFolders) {
+    uploadFolder.add(new Option(folder.name, folder.id));
+    folderFilter.add(new Option(folder.name, folder.id));
+  }
+
+  uploadFolder.value = libraryFolders.some((folder) => folder.id === previousUploadFolder)
+    ? previousUploadFolder
+    : "";
+  folderFilter.value =
+    previousFilter === "all" ||
+    previousFilter === "unfiled" ||
+    libraryFolders.some((folder) => folder.id === previousFilter)
+      ? previousFilter
+      : "all";
+}
+
+function getVisibleImages(images = libraryImages) {
+  const filter = folderFilter.value;
+  if (filter === "all") return images;
+  if (filter === "unfiled") return images.filter((image) => !image.folderId);
+  return images.filter((image) => image.folderId === filter);
+}
+
+async function moveLibraryImage(image, folderId, select) {
+  select.disabled = true;
+  setLibraryMessage("Đang cập nhật folder...");
+  try {
+    const response = await fetch("/api/images/move", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: image.key, folderId: folderId || null })
+    });
+    const updated = await readJsonResponse(response, "Không thể chuyển ảnh.");
+    image.folderId = updated.folderId;
+    renderLibrary();
+    setLibraryMessage("Đã cập nhật folder. Direct link của ảnh không thay đổi.");
+  } catch (error) {
+    select.value = image.folderId || "";
+    select.disabled = false;
+    setLibraryMessage(error.message || "Không thể chuyển ảnh.", true);
+  }
+}
+
+function renderLibrary() {
+  const visibleImages = getVisibleImages();
+  const rows = visibleImages.map((image) => {
+    const item = document.createElement("article");
+    item.className = "library-item";
+
+    const heading = document.createElement("div");
+    heading.className = "library-item-heading";
+    const name = document.createElement("span");
+    name.className = "library-item-name";
+    name.textContent = image.name;
+    const preview = document.createElement("a");
+    preview.href = image.url;
+    preview.target = "_blank";
+    preview.rel = "noopener noreferrer";
+    preview.textContent = "Mở ảnh ↗";
+    heading.append(name, preview);
+
+    const linkRow = document.createElement("div");
+    linkRow.className = "link-row";
+    const linkInput = document.createElement("input");
+    linkInput.type = "text";
+    linkInput.readOnly = true;
+    linkInput.value = image.url;
+    linkInput.setAttribute("aria-label", `Direct link ảnh ${image.name}`);
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.textContent = "Copy";
+    copyButton.addEventListener("click", async () => {
+      try {
+        await copyText(image.url);
+        copyButton.textContent = "Đã copy!";
+        window.setTimeout(() => {
+          copyButton.textContent = "Copy";
+        }, 1800);
+      } catch (error) {
+        setLibraryMessage(error.message || "Không thể copy link.", true);
+      }
+    });
+    linkRow.append(linkInput, copyButton);
+
+    const moveLabel = document.createElement("label");
+    moveLabel.className = "move-folder";
+    moveLabel.append(document.createTextNode("Folder"));
+    const moveSelect = document.createElement("select");
+    moveSelect.setAttribute("aria-label", `Chuyển ảnh ${image.name} vào folder`);
+    moveSelect.add(new Option("Chưa phân loại", ""));
+    for (const folder of libraryFolders) {
+      moveSelect.add(new Option(folder.name, folder.id));
+    }
+    moveSelect.value = image.folderId || "";
+    moveSelect.addEventListener("change", () => {
+      moveLibraryImage(image, moveSelect.value, moveSelect);
+    });
+    moveLabel.append(moveSelect);
+    item.append(heading, linkRow, moveLabel);
+    return item;
+  });
+  libraryList.replaceChildren(...rows);
+
+  if (visibleImages.length > 0) {
+    setLibraryMessage(
+      `${visibleImages.length} ảnh đang hiển thị${libraryCursor ? ". Có thể tải thêm ảnh." : "."}`
+    );
+  } else if (libraryCursor) {
+    setLibraryMessage("Chưa thấy ảnh trong mục này. Hãy tải thêm để xem các ảnh cũ hơn.");
+  } else {
+    setLibraryMessage("Chưa có ảnh nào trong mục này.");
+  }
+  loadMoreButton.hidden = !libraryCursor;
+  loadMoreButton.disabled = libraryLoading;
+  copyFolderLinksButton.disabled = libraryImages.length === 0 && !libraryCursor;
+}
+
+async function loadLibrary(reset = false) {
+  if (libraryLoading) return;
+  if (reset) {
+    libraryImages = [];
+    libraryCursor = null;
+    setLibraryMessage("Đang tải thư viện...");
+    libraryList.replaceChildren();
+  }
+
+  libraryLoading = true;
+  loadMoreButton.disabled = true;
+  try {
+    const query = libraryCursor
+      ? `?cursor=${encodeURIComponent(libraryCursor)}`
+      : "";
+    const response = await fetch(`/api/library${query}`, {
+      credentials: "same-origin",
+      cache: "no-store"
+    });
+    const payload = await readJsonResponse(response, "Không tải được thư viện ảnh.");
+    updateFolderControls(payload.folders);
+    const existingKeys = new Set(libraryImages.map((image) => image.key));
+    libraryImages.push(...payload.images.filter((image) => !existingKeys.has(image.key)));
+    libraryCursor = payload.cursor;
+    renderLibrary();
+  } catch (error) {
+    setLibraryMessage(error.message || "Không tải được thư viện ảnh.", true);
+  } finally {
+    libraryLoading = false;
+    loadMoreButton.disabled = false;
+    loadMoreButton.hidden = !libraryCursor;
+    copyFolderLinksButton.disabled = getVisibleImages().length === 0 && !libraryCursor;
+  }
+}
+
+folderForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  createFolderButton.disabled = true;
+  setLibraryMessage("Đang tạo folder...");
+  try {
+    const response = await fetch("/api/folders", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: folderNameInput.value })
+    });
+    const folder = await readJsonResponse(response, "Không tạo được folder.");
+    updateFolderControls([...libraryFolders, folder]);
+    uploadFolder.value = folder.id;
+    folderFilter.value = folder.id;
+    folderNameInput.value = "";
+    renderLibrary();
+    setLibraryMessage(`Đã tạo folder "${folder.name}".`);
+  } catch (error) {
+    setLibraryMessage(error.message || "Không tạo được folder.", true);
+  } finally {
+    createFolderButton.disabled = false;
+  }
+});
+
+folderFilter.addEventListener("change", renderLibrary);
+loadMoreButton.addEventListener("click", () => loadLibrary());
+
+copyFolderLinksButton.addEventListener("click", async () => {
+  copyFolderLinksButton.disabled = true;
+  const originalLabel = copyFolderLinksButton.textContent;
+  const selectedFilter = folderFilter.value;
+  copyFolderLinksButton.textContent = "Đang lấy link...";
+  try {
+    const images = [];
+    let cursor;
+    do {
+      const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+      const response = await fetch(`/api/library${query}`, {
+        credentials: "same-origin",
+        cache: "no-store"
+      });
+      const payload = await readJsonResponse(response, "Không tải được link ảnh.");
+      images.push(
+        ...payload.images.filter((image) => {
+          if (selectedFilter === "all") return true;
+          if (selectedFilter === "unfiled") return !image.folderId;
+          return image.folderId === selectedFilter;
+        })
+      );
+      cursor = payload.cursor;
+    } while (cursor);
+
+    if (images.length === 0) {
+      setLibraryMessage("Mục này chưa có ảnh để copy.");
+      return;
+    }
+    await copyText(images.map((image) => image.url).join("\n"));
+    setLibraryMessage(`Đã copy ${images.length} link.`);
+  } catch (error) {
+    setLibraryMessage(error.message || "Không thể copy link.", true);
+  } finally {
+    copyFolderLinksButton.disabled = getVisibleImages().length === 0 && !libraryCursor;
+    copyFolderLinksButton.textContent = originalLabel;
   }
 });
 
@@ -168,13 +435,14 @@ dropzone.addEventListener("drop", (event) => {
   setDroppedFiles(Array.from(event.dataTransfer.files));
 });
 
-async function uploadFile(file) {
+async function uploadFile(file, folderId) {
   if (file.size > MAX_FILE_SIZE) {
     throw new Error("Mỗi ảnh tối đa 10 MB.");
   }
 
   const data = new FormData();
   data.append("image", file);
+  data.append("folderId", folderId);
 
   const response = await fetch("/api/upload", {
     method: "POST",
@@ -187,7 +455,7 @@ async function uploadFile(file) {
     throw new Error(payload.error || "Không thể tải ảnh lên.");
   }
 
-  return payload.url;
+  return payload;
 }
 
 async function copyText(text) {
@@ -260,10 +528,12 @@ form.addEventListener("submit", async (event) => {
   if (files.length === 0) return;
 
   const results = new Array(files.length);
+  const selectedFolderId = uploadFolder.value;
   let nextIndex = 0;
   let completed = 0;
 
   uploadButton.disabled = true;
+  uploadFolder.disabled = true;
   removeFileButton.disabled = true;
   buttonLabel.textContent = `Đang tải 0/${files.length} ảnh...`;
   setMessage("");
@@ -274,7 +544,7 @@ form.addEventListener("submit", async (event) => {
       const index = nextIndex++;
       const file = files[index];
       try {
-        results[index] = { file, url: await uploadFile(file) };
+        results[index] = { file, upload: await uploadFile(file, selectedFolderId) };
       } catch (error) {
         results[index] = { file, error: error.message || "Có lỗi xảy ra khi tải ảnh." };
       }
@@ -288,10 +558,25 @@ form.addEventListener("submit", async (event) => {
     const workerCount = Math.min(UPLOAD_CONCURRENCY, files.length);
     await Promise.all(Array.from({ length: workerCount }, () => uploadNext()));
 
-    const uploaded = results.filter((item) => item.url);
+    const uploaded = results.filter((item) => item.upload);
     const failed = results.filter((item) => item.error);
 
-    uploadedList.replaceChildren(...uploaded.map(({ file, url }) => createUploadedRow(file, url)));
+    uploadedList.replaceChildren(
+      ...uploaded.map(({ file, upload }) => createUploadedRow(file, upload.url))
+    );
+    for (const { upload } of uploaded) {
+      libraryImages = [
+        {
+          key: upload.key,
+          name: upload.name,
+          folderId: upload.folderId,
+          url: upload.url,
+          uploaded: upload.uploaded
+        },
+        ...libraryImages.filter((image) => image.key !== upload.key)
+      ];
+    }
+    renderLibrary();
     resultTitle.textContent = `Đã tải lên ${uploaded.length}/${files.length} ảnh`;
     result.hidden = uploaded.length === 0 && failed.length === 0;
     copyAllButton.disabled = uploaded.length === 0;
@@ -319,6 +604,7 @@ form.addEventListener("submit", async (event) => {
     setMessage(error.message || "Có lỗi xảy ra khi tải ảnh.", true);
   } finally {
     uploadButton.disabled = fileInput.files.length === 0;
+    uploadFolder.disabled = false;
     removeFileButton.disabled = false;
     buttonLabel.textContent = fileInput.files.length === 0
       ? "Chọn ảnh trước"
