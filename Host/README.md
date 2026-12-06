@@ -32,7 +32,7 @@ Web dùng một tài khoản tên đăng nhập/mật khẩu được cấu hìn
    npx wrangler secret put SESSION_SECRET
    ```
 
-   Nhập tên đăng nhập bạn muốn, mật khẩu dài ít nhất 10 ký tự (nên dùng chuỗi ngẫu nhiên), và chuỗi session secret. Có thể tạo session secret ngẫu nhiên bằng:
+   Nhập tên đăng nhập bạn muốn, mật khẩu dài ít nhất 8 ký tự (nên dùng chuỗi ngẫu nhiên), và chuỗi session secret. Có thể tạo session secret ngẫu nhiên bằng:
 
    ```powershell
    node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
@@ -52,7 +52,7 @@ Sau khi đã đăng nhập Wrangler, tạo file `.dev.vars` (không đưa file n
 
 ```dotenv
 UPLOAD_USERNAME=your-login-name
-UPLOAD_PASSWORD=use-a-random-password-at-least-10-characters
+UPLOAD_PASSWORD=use-a-random-password-at-least-8-characters
 SESSION_SECRET=replace-with-a-random-secret-at-least-32-characters
 ```
 
