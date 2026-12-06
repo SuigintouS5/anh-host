@@ -11,7 +11,7 @@
   "r2_buckets": [
     {
       "binding": "IMAGES",
-      "bucket_name": "replace-with-your-r2-bucket"
+      "bucket_name": "anh-host-images"
     }
   ]
 }
