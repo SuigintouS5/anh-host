@@ -1,6 +1,6 @@
 # Ảnh Host
 
-Web dùng Google Sign-In, chỉ cho phép Gmail được cấu hình upload ảnh lên Cloudflare R2, rồi trả về direct link dạng `https://<worker>.<subdomain>.workers.dev/i/<id>.<đuôi>`.
+Web dùng một tài khoản tên đăng nhập/mật khẩu được cấu hình riêng để bảo vệ chức năng upload ảnh lên Cloudflare R2, rồi trả về direct link dạng `https://<worker>.<subdomain>.workers.dev/i/<id>.<đuôi>`.
 
 ## Triển khai Cloudflare
 
@@ -24,28 +24,21 @@ Web dùng Google Sign-In, chỉ cho phép Gmail được cấu hình upload ản
    npx wrangler deploy
    ```
 
-5. Tạo OAuth Client ID trong Google Cloud Console:
-
-   - Vào **Google Auth Platform → Clients → Create client → Web application**.
-   - Thêm origin local `http://127.0.0.1:8787` và origin production của Worker, ví dụ `https://anh-host.<subdomain>.workers.dev`, vào **Authorized JavaScript origins**.
-   - Không cần Authorized redirect URI cho luồng đăng nhập này.
-   - Nếu ứng dụng OAuth đang ở chế độ Testing, thêm Gmail được phép upload vào danh sách **Test users**.
-
-6. Thêm ba secret vào Worker đã deploy:
+5. Thêm ba secret vào Worker đã deploy:
 
    ```powershell
-   npx wrangler secret put GOOGLE_CLIENT_ID
-   npx wrangler secret put ALLOWED_GOOGLE_EMAIL
+   npx wrangler secret put UPLOAD_USERNAME
+   npx wrangler secret put UPLOAD_PASSWORD
    npx wrangler secret put SESSION_SECRET
    ```
 
-   Nhập lần lượt OAuth Client ID, Gmail được phép upload, và một chuỗi ngẫu nhiên dài ít nhất 32 ký tự. Có thể tạo chuỗi ngẫu nhiên bằng:
+   Nhập tên đăng nhập bạn muốn, một mật khẩu ngẫu nhiên dài ít nhất 16 ký tự, và chuỗi session secret. Có thể tạo session secret ngẫu nhiên bằng:
 
    ```powershell
    node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
    ```
 
-Mở địa chỉ Worker mà Wrangler in ra, đăng nhập Google bằng Gmail được cấp quyền, rồi chọn/kéo thả ảnh. Không cần bật public access cho bucket; Worker đọc ảnh từ R2 và trả ảnh qua link. Phiên đăng nhập hết hạn sau một giờ.
+Mở địa chỉ Worker, đăng nhập bằng tài khoản vừa cấu hình, rồi chọn/kéo thả ảnh. Không cần bật public access cho bucket; Worker đọc ảnh từ R2 và trả ảnh qua link. Phiên đăng nhập hết hạn sau một giờ.
 
 ## Deploy tự động từ GitHub
 
@@ -58,8 +51,8 @@ Tên Worker trên Cloudflare phải khớp với `"name"` trong `wrangler.jsonc`
 Sau khi đã đăng nhập Wrangler, tạo file `.dev.vars` (không đưa file này lên Git):
 
 ```dotenv
-GOOGLE_CLIENT_ID=your-google-oauth-client-id
-ALLOWED_GOOGLE_EMAIL=your-google-account@gmail.com
+UPLOAD_USERNAME=your-login-name
+UPLOAD_PASSWORD=use-a-random-password-at-least-16-characters
 SESSION_SECRET=replace-with-a-random-secret-at-least-32-characters
 ```
 
@@ -73,6 +66,6 @@ npx wrangler dev
 
 - Hỗ trợ tải nhiều ảnh cùng lúc (tối đa 3 ảnh được tải song song); định dạng JPG, PNG, GIF, WebP và AVIF; tối đa 10 MB mỗi ảnh.
 - Có thể copy từng direct link hoặc copy tất cả link đã tải thành công.
-- Chỉ Gmail được cấu hình trong `ALLOWED_GOOGLE_EMAIL` mới upload được.
+- Chỉ người có tên đăng nhập và mật khẩu cấu hình trong Cloudflare secrets mới upload được; không có chức năng tự đăng ký.
 - Phiên đăng nhập có thời hạn một giờ; cookie được ký phía Worker và đặt HttpOnly, Secure, SameSite.
 - Link ảnh là công khai: bất kỳ ai có direct link đều xem được ảnh.

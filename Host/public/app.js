@@ -3,9 +3,10 @@ const UPLOAD_CONCURRENCY = 3;
 
 const authPanel = document.querySelector("#auth-panel");
 const authMessage = document.querySelector("#auth-message");
-const googleButton = document.querySelector("#google-button");
+const loginForm = document.querySelector("#login-form");
+const loginButton = document.querySelector("#login-button");
 const accountBar = document.querySelector("#account-bar");
-const accountEmail = document.querySelector("#account-email");
+const accountUsername = document.querySelector("#account-username");
 const logoutButton = document.querySelector("#logout-button");
 const form = document.querySelector("#upload-form");
 const fileInput = document.querySelector("#image-file");
@@ -33,41 +34,11 @@ function setAuthMessage(text, isError = false) {
   authMessage.classList.toggle("error", isError);
 }
 
-function loadGoogleIdentityScript() {
-  if (globalThis.google?.accounts?.id) return Promise.resolve();
-
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "https://accounts.google.com/gsi/client";
-    script.async = true;
-    script.onload = resolve;
-    script.onerror = () => reject(new Error("Không tải được dịch vụ đăng nhập Google."));
-    document.head.append(script);
-  });
-}
-
-async function handleGoogleCredential(response) {
-  setAuthMessage("Đang xác minh tài khoản...");
-  try {
-    const result = await fetch("/api/auth/google", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify({ credential: response.credential })
-    });
-    const payload = await result.json();
-    if (!result.ok) throw new Error(payload.error || "Không thể đăng nhập Google.");
-    await loadAuth();
-  } catch (error) {
-    setAuthMessage(error.message || "Không thể đăng nhập Google.", true);
-  }
-}
-
 async function loadAuth() {
   authPanel.hidden = false;
+  loginForm.hidden = true;
   accountBar.hidden = true;
   form.hidden = true;
-  googleButton.replaceChildren();
   setAuthMessage("Đang kiểm tra phiên đăng nhập...");
 
   try {
@@ -82,32 +53,53 @@ async function loadAuth() {
       authPanel.hidden = true;
       accountBar.hidden = false;
       form.hidden = false;
-      accountEmail.textContent = config.email;
+      accountUsername.textContent = config.username;
       return;
     }
 
+    updateSelection([]);
+    result.hidden = true;
+    setMessage("");
     if (!config.configured) {
-      setAuthMessage("Đăng nhập Google chưa được cấu hình trên Cloudflare.");
+      setAuthMessage("Tài khoản upload chưa được cấu hình trên Cloudflare.");
       return;
     }
 
-    await loadGoogleIdentityScript();
-    globalThis.google.accounts.id.initialize({
-      client_id: config.clientId,
-      nonce: config.nonce,
-      callback: handleGoogleCredential
-    });
-    globalThis.google.accounts.id.renderButton(googleButton, {
-      theme: "outline",
-      size: "large",
-      text: "signin_with",
-      shape: "rectangular"
-    });
-    setAuthMessage("Đăng nhập bằng tài khoản Google được cấp quyền.");
+    loginForm.hidden = false;
+    setAuthMessage("Nhập tài khoản và mật khẩu để tiếp tục.");
   } catch (error) {
     setAuthMessage(error.message || "Không thể tải trạng thái đăng nhập.", true);
   }
 }
+
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  loginButton.disabled = true;
+  loginButton.textContent = "Đang đăng nhập...";
+  setAuthMessage("");
+
+  const formData = new FormData(loginForm);
+  try {
+    const response = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        username: formData.get("username"),
+        password: formData.get("password")
+      })
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Sai tài khoản hoặc mật khẩu.");
+    loginForm.reset();
+    await loadAuth();
+  } catch (error) {
+    setAuthMessage(error.message || "Không thể đăng nhập.", true);
+  } finally {
+    loginButton.disabled = false;
+    loginButton.textContent = "Đăng nhập";
+  }
+});
 
 logoutButton.addEventListener("click", async () => {
   logoutButton.disabled = true;

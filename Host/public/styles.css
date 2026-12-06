@@ -130,21 +130,6 @@ h1 span {
   text-align: center;
 }
 
-.auth-icon {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  margin-bottom: 11px;
-  border: 1px solid #e2e3ea;
-  border-radius: 50%;
-  color: #4285f4;
-  background: #fff;
-  font-family: Arial, sans-serif;
-  font-size: 22px;
-  font-weight: 700;
-}
-
 .auth-panel h2 {
   margin: 0;
   color: #37394a;
@@ -159,10 +144,39 @@ h1 span {
   font-size: 12px;
 }
 
-#google-button {
-  min-height: 42px;
-  display: flex;
-  justify-content: center;
+.login-form {
+  width: 100%;
+  text-align: left;
+}
+
+.login-label {
+  display: block;
+  margin: 13px 0 7px;
+  color: #37394a;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.login-input {
+  width: 100%;
+  height: 43px;
+  padding: 0 12px;
+  border: 1px solid #e1e2eb;
+  border-radius: 9px;
+  outline: none;
+  color: #292b3d;
+  background: #fff;
+  font-size: 13px;
+  transition: border-color 150ms, box-shadow 150ms;
+}
+
+.login-input:focus {
+  border-color: #9289ed;
+  box-shadow: 0 0 0 3px rgba(111, 97, 227, 0.12);
+}
+
+#login-form .upload-button {
+  margin-top: 17px;
 }
 
 .auth-message {
